@@ -56,48 +56,48 @@ func New2QParams(size int, recentRatio, ghostRatio float64) (*TwoQueueCache, err
 
 // Add stores value under key.
 func (c *TwoQueueCache) Add(key, value any) {
-	panic(unimplemented("TwoQueueCache.Add", "links-licensing-c0ce.21"))
+	c.cache.Add(key, value)
 }
 
 // Get returns the value stored under key and marks the entry most recently
 // used.
 func (c *TwoQueueCache) Get(key any) (value any, ok bool) {
-	panic(unimplemented("TwoQueueCache.Get", "links-licensing-c0ce.21"))
+	return c.cache.Get(key)
 }
 
 // Contains reports whether key is present without disturbing recency.
 func (c *TwoQueueCache) Contains(key any) bool {
-	panic(unimplemented("TwoQueueCache.Contains", "links-licensing-c0ce.21"))
+	return c.cache.Contains(key)
 }
 
 // Peek returns the value stored under key without disturbing recency.
 func (c *TwoQueueCache) Peek(key any) (value any, ok bool) {
-	panic(unimplemented("TwoQueueCache.Peek", "links-licensing-c0ce.21"))
+	return c.cache.Peek(key)
 }
 
 // Remove discards the entry under key.
 func (c *TwoQueueCache) Remove(key any) {
-	panic(unimplemented("TwoQueueCache.Remove", "links-licensing-c0ce.21"))
+	c.cache.Remove(key)
 }
 
 // Keys returns the keys the cache holds, oldest first.
 func (c *TwoQueueCache) Keys() []any {
-	panic(unimplemented("TwoQueueCache.Keys", "links-licensing-c0ce.21"))
+	return c.cache.Keys()
 }
 
 // Values returns the values the cache holds, oldest first.
 func (c *TwoQueueCache) Values() []any {
-	panic(unimplemented("TwoQueueCache.Values", "links-licensing-c0ce.21"))
+	return c.cache.Values()
 }
 
 // Len returns how many entries the cache holds.
 func (c *TwoQueueCache) Len() int {
-	panic(unimplemented("TwoQueueCache.Len", "links-licensing-c0ce.21"))
+	return c.cache.Len()
 }
 
 // Purge discards every entry.
 func (c *TwoQueueCache) Purge() {
-	panic(unimplemented("TwoQueueCache.Purge", "links-licensing-c0ce.21"))
+	c.cache.Purge()
 }
 
 // Resize sets the capacity to size and returns how many entries the call

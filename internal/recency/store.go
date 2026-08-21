@@ -10,6 +10,8 @@ package recency
 import (
 	"errors"
 	"sync"
+
+	"github.com/promptctl/primitives/internal/order"
 )
 
 // errNonPositiveCapacity is returned by [NewStore] for a capacity that is not
@@ -38,8 +40,8 @@ type Store[K comparable, V any] struct {
 	mu       sync.Mutex
 	capacity int
 	onEvict  EvictFunc[K, V]
-	entries  map[K]*entry[K, V]
-	order    order[K, V]
+	entries  map[K]*order.Entry[K, V]
+	recency  order.List[K, V]
 }
 
 // NewStore returns a store holding at most capacity entries, calling onEvict
@@ -59,9 +61,9 @@ func NewStore[K comparable, V any](capacity int, onEvict EvictFunc[K, V]) (*Stor
 	store := &Store[K, V]{
 		capacity: capacity,
 		onEvict:  onEvict,
-		entries:  make(map[K]*entry[K, V], capacity),
+		entries:  make(map[K]*order.Entry[K, V], capacity),
 	}
-	store.order.reset()
+	store.recency.Reset()
 	return store, nil
 }
 
@@ -97,8 +99,9 @@ func (s *Store[K, V]) Add(key K, value V) (evicted bool) {
 	// This lookup is also where an unhashable key raises its panic, before
 	// anything has been changed. The instance is left exactly as it was.
 	if existing, present := s.entries[key]; present {
-		existing.value = value
-		s.order.touch(existing)
+		existing.Value = value
+		s.recency.Remove(existing)
+		s.recency.MarkNewest(existing)
 		return false
 	}
 	return s.insertLocked(key, value, &departed)
@@ -115,8 +118,9 @@ func (s *Store[K, V]) Get(key K) (V, bool) {
 		var zero V
 		return zero, false
 	}
-	s.order.touch(found)
-	return found.value, true
+	s.recency.Remove(found)
+	s.recency.MarkNewest(found)
+	return found.Value, true
 }
 
 // Contains reports whether key is present, leaving the recency order untouched.
@@ -138,7 +142,7 @@ func (s *Store[K, V]) Peek(key K) (V, bool) {
 		var zero V
 		return zero, false
 	}
-	return found.value, true
+	return found.Value, true
 }
 
 // ContainsOrAdd stores value under key only if key is absent. It reports
@@ -172,7 +176,7 @@ func (s *Store[K, V]) PeekOrAdd(key K, value V) (previous V, ok, evicted bool) {
 	defer s.mu.Unlock()
 
 	if existing, present := s.entries[key]; present {
-		return existing.value, true, false
+		return existing.Value, true, false
 	}
 
 	var zero V
@@ -203,14 +207,14 @@ func (s *Store[K, V]) RemoveOldest() (key K, value V, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if len(s.entries) == 0 {
+	if s.recency.Len() == 0 {
 		var zeroKey K
 		var zeroValue V
 		return zeroKey, zeroValue, false
 	}
-	found := s.order.oldest()
+	found := s.recency.Oldest()
 	s.dropLocked(found, &departed)
-	return found.key, found.value, true
+	return found.Key, found.Value, true
 }
 
 // GetOldest returns the entry that Add would displace next, removing nothing
@@ -219,13 +223,13 @@ func (s *Store[K, V]) GetOldest() (key K, value V, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if len(s.entries) == 0 {
+	if s.recency.Len() == 0 {
 		var zeroKey K
 		var zeroValue V
 		return zeroKey, zeroValue, false
 	}
-	found := s.order.oldest()
-	return found.key, found.value, true
+	found := s.recency.Oldest()
+	return found.Key, found.Value, true
 }
 
 // Keys returns the keys the store holds, least recently used first.
@@ -238,8 +242,8 @@ func (s *Store[K, V]) Keys() []K {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	keys := make([]K, 0, len(s.entries))
-	s.order.each(func(e *entry[K, V]) { keys = append(keys, e.key) })
+	keys := make([]K, 0, s.recency.Len())
+	s.recency.Each(func(e *order.Entry[K, V]) { keys = append(keys, e.Key) })
 	return keys
 }
 
@@ -250,8 +254,8 @@ func (s *Store[K, V]) Values() []V {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	values := make([]V, 0, len(s.entries))
-	s.order.each(func(e *entry[K, V]) { values = append(values, e.value) })
+	values := make([]V, 0, s.recency.Len())
+	s.recency.Each(func(e *order.Entry[K, V]) { values = append(values, e.Value) })
 	return values
 }
 
@@ -260,7 +264,7 @@ func (s *Store[K, V]) Len() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return len(s.entries)
+	return s.recency.Len()
 }
 
 // Purge discards every entry and leaves the store immediately reusable. It is
@@ -272,9 +276,9 @@ func (s *Store[K, V]) Purge() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.order.each(func(e *entry[K, V]) { departed.add(s.onEvict, e.key, e.value) })
+	s.recency.Each(func(e *order.Entry[K, V]) { departed.add(s.onEvict, e.Key, e.Value) })
 	clear(s.entries)
-	s.order.reset()
+	s.recency.Reset()
 }
 
 // insertLocked stores a key known to be absent, evicting the least recently
@@ -285,21 +289,21 @@ func (s *Store[K, V]) Purge() {
 // the wrong thing, and the way to make that unrepresentable is to have one
 // place where an entry comes into existence.
 func (s *Store[K, V]) insertLocked(key K, value V, departed *departures[K, V]) (evicted bool) {
-	fresh := &entry[K, V]{key: key, value: value}
+	fresh := &order.Entry[K, V]{Key: key, Value: value}
 
 	// The map write comes first: it is what panics on an unhashable key, and
 	// panicking before the order is touched leaves the two consistent.
 	s.entries[key] = fresh
-	s.order.markNewest(fresh)
+	s.recency.MarkNewest(fresh)
 
-	if len(s.entries) <= s.capacity {
+	if s.recency.Len() <= s.capacity {
 		return false
 	}
 	// At a capacity of zero or below — reachable only through Resize — the
 	// entry just stored is itself the oldest, so this discards the incoming
 	// pair and announces it. That keeps the flag and the channel in step: no
 	// write reports an eviction without a matching call.
-	s.dropLocked(s.order.oldest(), departed)
+	s.dropLocked(s.recency.Oldest(), departed)
 	return true
 }
 
@@ -312,10 +316,10 @@ func (s *Store[K, V]) insertLocked(key K, value V, departed *departures[K, V]) (
 //
 // [LAW:one-source-of-truth] Every entry that leaves this store leaves through
 // here, so "was the callback told" has one answer and not one per method.
-func (s *Store[K, V]) dropLocked(e *entry[K, V], departed *departures[K, V]) {
-	delete(s.entries, e.key)
-	s.order.remove(e)
-	departed.add(s.onEvict, e.key, e.value)
+func (s *Store[K, V]) dropLocked(e *order.Entry[K, V], departed *departures[K, V]) {
+	delete(s.entries, e.Key)
+	s.recency.Remove(e)
+	departed.add(s.onEvict, e.Key, e.Value)
 }
 
 // Resize sets the capacity to the given number of entries and immediately
@@ -337,15 +341,15 @@ func (s *Store[K, V]) Resize(capacity int) (removed int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	before := len(s.entries)
+	before := s.recency.Len()
 	s.capacity = capacity
 
 	// Trimming to max(capacity, 0) rather than to capacity is the loop's real
 	// termination condition, not a guard bolted onto it: a negative capacity
 	// empties the store, and "smaller than empty" is not a state to keep
 	// removing toward.
-	for target := max(capacity, 0); len(s.entries) > target; {
-		s.dropLocked(s.order.oldest(), &departed)
+	for target := max(capacity, 0); s.recency.Len() > target; {
+		s.dropLocked(s.recency.Oldest(), &departed)
 	}
-	return before - len(s.entries)
+	return before - s.recency.Len()
 }

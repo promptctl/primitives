@@ -174,6 +174,27 @@ test output. Nothing relating to the replaced library.
 The purge-order determinism recorded below was measured in this session:
 twelve purges of a twelve-entry cache, both versions, one order each time.
 
+### links-licensing-c0ce.21 — the two-queue policy
+
+Same process, same profile, same stage-4 session; see the note under `.17`.
+
+Read for this ticket:
+
+- lit ticket `links-licensing-c0ce.21`.
+- **Public literature: the 2Q admission policy of Johnson and Shasha, VLDB
+  1994.** The implementation ticket names it and directs that it be used
+  freely, which it is: the two-queue arrangement here — one queue for entries
+  seen once, another for entries seen again, with pressure falling on the first
+  — is that published algorithm. It is cited rather than merely used, because a
+  provenance record that omitted where an algorithm came from would leave a
+  reader to guess, and the guess this whole module exists to prevent is "from
+  the thing it replaced."
+- This module's own source and test output.
+
+Nothing relating to the replaced library. The published algorithm is a
+description of a policy; the replaced library is one author's expression of
+one, and no part of it was read at any point.
+
 ## Additions
 
 Surface this module ships that the replaced library did not have. All three are
@@ -347,6 +368,38 @@ case in it, and that decided it.
 
 The state is not hypothetical: any caller that resizes to zero and keeps
 writing reaches it, and the resize rule forbids guarding against it.
+
+### A readmitted key is treated exactly as a new one
+
+`links-licensing-c0ce.21`. A key this cache once held and evicted, when added
+again, enters as a new entry referenced once. It has no advantage over a key
+never seen before: same survival under pressure, same position in the key
+slice. The same is true after a purge, and after an explicit removal.
+
+This reproduces a negative result rather than diverging from a finding. The
+observation runs looked for a difference and did not find one — survival under
+pressure at capacities 8, 16, 32 and 100 with the subject's eviction confirmed
+first; position in the key slice at capacities 8 and 16, which reads out the
+group directly rather than inferring it; intervening traffic from zero to 256
+distinct keys; and second-ratio values of 0.25, 0.5 and 1.0. No difference at
+any point.
+
+It is recorded here because "no difference was detectable by these means" is
+not the same as "no difference exists", and a later reader is entitled to know
+which of the two this rests on. This implementation keeps no record of departed
+keys at all, so readmission cannot differ.
+
+The removal case is a ruling rather than a measurement: an explicitly removed
+key was never exercised against promotion state. It answers the same way as
+eviction and purge, because three ways of leaving a cache that disagree about
+what re-entry means is a distinction nothing supports and every caller trips
+over.
+
+One consequence worth stating plainly: the second ratio accepted by
+`New2QParams` is read by nothing in this module. Nothing measured distinguished
+any effect of it beyond which arguments the constructor accepts, and its
+exported constant's name suggests otherwise. The name is part of the surface
+this module ships; it is not a description of anything this module builds.
 
 ## Omissions
 

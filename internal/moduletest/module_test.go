@@ -124,3 +124,20 @@ func TestS13OmissionRecorded(t *testing.T) {
 		t.Error("PROVENANCE-ATTESTATIONS.md does not record the omitted adaptive-replacement cache type")
 	}
 }
+
+// TestQ17ReadmissionFindingRecorded asserts that how this module treats a key
+// it once held is written down.
+//
+// Silence is not an answer here. The ticket that assembles the provenance
+// record cannot tell an absent entry from an absent divergence, so the finding
+// is recorded whether or not this implementation departs from it — and this one
+// does not.
+func TestQ17ReadmissionFindingRecorded(t *testing.T) {
+	body := attestations(t)
+	if !strings.Contains(body, "### A readmitted key is treated exactly as a new one") {
+		t.Error("PROVENANCE-ATTESTATIONS.md does not record the readmission finding")
+	}
+	if !strings.Contains(body, "Johnson and Shasha") {
+		t.Error("PROVENANCE-ATTESTATIONS.md does not cite the published algorithm the two-queue policy comes from")
+	}
+}

@@ -205,11 +205,8 @@ func TestZ4ShrinkDropsOldestAndGrowingRestoresNothing(t *testing.T) {
 }
 
 // TestZ6TwoQueueResizeContract is the same return contract on the two-queue
-// type. It cannot run yet: reaching the occupancies the grid names takes
-// successful Add calls, and that type's Add has no body.
+// type, now that it can hold the occupancies the grid is indexed by.
 func TestZ6TwoQueueResizeContract(t *testing.T) {
-	t.Skip("links-licensing-c0ce.21 un-skips this as part of its Q15: the grid is indexed by occupancy, and this type cannot hold entries yet")
-
 	for _, v := range versions() {
 		for _, row := range resizeGrid {
 			built := v.newTwoQueue(8)
@@ -240,8 +237,6 @@ func TestZ6TwoQueueResizeContract(t *testing.T) {
 // Its Add returns nothing, so there is no eviction flag to assert here and none
 // to invent. What holds is that the entry does not land and nothing complains.
 func TestZ7TwoQueueDegenerateCapacity(t *testing.T) {
-	t.Skip("links-licensing-c0ce.21 un-skips this as its Q15 and makes it pass: this type's Add has no body to discard a write from yet")
-
 	for _, v := range versions() {
 		for _, size := range []int{0, -1, -7} {
 			built := v.newTwoQueue(8)

@@ -188,13 +188,12 @@ func TestF13R16ZeroValuedCacheSecondCallPanicsAgain(t *testing.T) {
 	}
 }
 
-// TestF13ZeroValuedTwoQueueSecondCallPanicsAgain is the same claim at the
-// two-queue site, where every method is still a stub that panics before
-// touching the receiver. Against those, the assertion would pass without
-// measuring the thing it names.
-func TestF13ZeroValuedTwoQueueSecondCallPanicsAgain(t *testing.T) {
-	t.Skip("links-licensing-c0ce.21 un-skips this as its Q16, once the two-queue type has bodies to panic from")
-
+// TestF13Q16ZeroValuedTwoQueueSecondCallPanicsAgain is the same claim at the
+// two-queue site. It runs now: Len and Add have real bodies, so the panic under
+// test is a nil dereference reaching a real method rather than a stub refusing
+// to exist, and the ruling it checks is instance-wide — every method added to
+// this type obeys it too.
+func TestF13Q16ZeroValuedTwoQueueSecondCallPanicsAgain(t *testing.T) {
 	for _, v := range versions() {
 		twoQueue := v.zeroTwoQueue()
 		if !panicsPromptly(func() { twoQueue.Len() }) {
