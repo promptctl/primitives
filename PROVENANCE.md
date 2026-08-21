@@ -277,7 +277,7 @@ before anyone has a reason to want a particular answer from it.
 
 ## Verifying this yourself
 
-`go test ./...` and `go test -race ./...` are both green, 95 tests, no skips.
+`go test ./...` and `go test -race ./...` are both green, 97 tests, no skips.
 Both matter: the concurrency conditions assert nothing without `-race`, and the
 plain run is what a consumer's CI does by default.
 
