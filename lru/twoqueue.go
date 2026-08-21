@@ -1,5 +1,7 @@
 package lru
 
+import "github.com/promptctl/primitives/internal/twoqueue"
+
 // Sizing defaults for [New2Q], expressed as fractions of the cache's capacity.
 // [New2QParams] takes the same two quantities as arguments.
 const (
@@ -23,19 +25,33 @@ const (
 // eviction is still observable — [TwoQueueCache.Len], [TwoQueueCache.Contains],
 // [TwoQueueCache.Keys] and [TwoQueueCache.Values] all report the state after
 // it — what is absent is the notification, not the effect.
-type TwoQueueCache[K comparable, V any] struct{}
+type TwoQueueCache[K comparable, V any] struct {
+	params twoqueue.Params
+}
 
 // New2Q returns a two-queue cache holding at most size entries, divided by
 // [Default2QRecentRatio] and [Default2QGhostEntries].
+//
+// It is [New2QParams] handed those two constants, and is written as that call
+// rather than as its own copy of the checks: two copies of a validation rule
+// are two rules that will eventually disagree.
 func New2Q[K comparable, V any](size int) (*TwoQueueCache[K, V], error) {
-	panic(unimplemented("New2Q", "links-licensing-c0ce.17"))
+	return New2QParams[K, V](size, Default2QRecentRatio, Default2QGhostEntries)
 }
 
 // New2QParams returns a two-queue cache holding at most size entries, with the
 // share of capacity held for once-seen entries and the share held for the keys
 // of departed entries given explicitly.
+//
+// Size must be at least two: a capacity of one entry is a cache the
+// least-recently-used policy can express and this one cannot. A rejected
+// argument yields a nil cache alongside the error.
 func New2QParams[K comparable, V any](size int, recentRatio, ghostRatio float64) (*TwoQueueCache[K, V], error) {
-	panic(unimplemented("New2QParams", "links-licensing-c0ce.17"))
+	params, err := twoqueue.ParseParams(size, recentRatio, ghostRatio)
+	if err != nil {
+		return nil, err
+	}
+	return &TwoQueueCache[K, V]{params: params}, nil
 }
 
 // Add stores value under key.

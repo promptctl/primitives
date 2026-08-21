@@ -91,6 +91,26 @@ func TestS14SurfaceAdditionsRecorded(t *testing.T) {
 	}
 }
 
+// TestF15DivergencesRecorded asserts that the three places this module
+// knowingly behaves differently from what it replaces are written down.
+//
+// A divergence nobody recorded is indistinguishable from a mistake. These three
+// are choices with reasons, and the reasons only survive if they are on paper —
+// the agents that made them do not persist, and the ticket that assembles the
+// provenance record reads this file and nothing else.
+func TestF15DivergencesRecorded(t *testing.T) {
+	body := attestations(t)
+	for _, heading := range []string{
+		"### A rejecting constructor returns nil",
+		"### The error surface is regularized",
+		"### A panic leaves the instance usable",
+	} {
+		if !strings.Contains(body, heading) {
+			t.Errorf("PROVENANCE-ATTESTATIONS.md does not record the divergence %q", heading)
+		}
+	}
+}
+
 // TestS13OmissionRecorded asserts the deliberately unshipped adaptive-
 // replacement cache is recorded with its reasoning. In the normal case — where
 // no consuming file turns out to call it — this entry is the only trace the

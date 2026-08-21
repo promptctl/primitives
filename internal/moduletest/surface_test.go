@@ -213,8 +213,15 @@ func foreignNamedTypes(t reflect.Type, pkg string, seen map[reflect.Type]bool) [
 			found = append(found, foreignNamedTypes(t.Out(i), pkg, seen)...)
 		}
 	case reflect.Struct:
+		// Only exported fields. S3 governs exported identifiers, and the
+		// caches deliberately hold the internal store in an unexported field —
+		// which is the mechanism that keeps it off the surface, not a breach
+		// of it. Walking unexported fields would report the very arrangement
+		// this condition exists to require.
 		for i := range t.NumField() {
-			found = append(found, foreignNamedTypes(t.Field(i).Type, pkg, seen)...)
+			if field := t.Field(i); field.IsExported() {
+				found = append(found, foreignNamedTypes(field.Type, pkg, seen)...)
+			}
 		}
 	}
 	return found

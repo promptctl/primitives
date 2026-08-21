@@ -115,6 +115,27 @@ Nothing else. In particular: no source, documentation, archive, doc comment,
 mirror, gist, article or search result relating to the replaced library, in any
 form, at any point.
 
+### links-licensing-c0ce.17 — construction, the errors and the panics
+
+**Same process, same profile.** One stage-4 agent implements
+`links-licensing-c0ce.16` through `.22` in a single session. The protocol calls
+for a fresh agent per *stage*, not per ticket, so there is one isolation event
+for the whole stage and it is the one measured above — the process was never
+re-launched, the profile was never modified, and nothing about the verdicts
+changed. Re-running the probe here would re-measure the same profile in the
+same process and add a row, not a fact.
+
+What is genuinely per-ticket is what was read. For this one:
+
+- lit ticket `links-licensing-c0ce.17`.
+- The Go specification's rules already held for map key hashing, `comparable`,
+  IEEE-754 comparison against NaN, and float-to-int conversion truncation.
+  These decided the range test's shape and the derived-size rounding; no
+  external material was consulted for them.
+- This module's own source and test output.
+
+Nothing relating to the replaced library, in any form.
+
 ## Additions
 
 Surface this module ships that the replaced library did not have. All three are
@@ -141,8 +162,70 @@ consuming build calls none of the three.
 
 ## Divergences
 
-None recorded at `links-licensing-c0ce.16`. This ticket declares signatures and
-constants; it implements no behavior that could diverge from anything.
+Behavior this module chose that differs from the replaced library's. Each one
+is written down here rather than left to be discovered, because a difference
+nobody recorded is a difference the next person has to explain from scratch.
+
+Nothing recorded at `links-licensing-c0ce.16`: that ticket declares signatures
+and constants and implements no behavior that could diverge from anything.
+
+### A rejecting constructor returns nil
+
+`links-licensing-c0ce.17`. Every constructor in this module that rejects its
+arguments returns a nil pointer alongside the error. The replaced library's
+`New` and `NewWithEvict` — four rows across its two versions — returned a
+NON-nil pointer to something unusable, which then panicked at first use.
+
+Nil is what Go promises next to a non-nil error, and the two shapes fail
+identically for the one caller that exists: the consuming build discards the
+error and uses the pointer, so it meets either a nil dereference or the
+unusable object's panic, and both stop it at the same call. A caller that does
+check for nil fares strictly better with nil — it skips cleanly instead of
+walking into a panic. There is no half-built instance to keep alive, so no
+method anywhere needs a guard for one.
+
+### The error surface is regularized
+
+`links-licensing-c0ce.17`. This module has five construction errors, one per
+condition, each honest about exactly what fired: a non-positive size, a
+two-queue size below two, a first ratio outside [0, 1], a second ratio outside
+[0, 1], and a second ratio too small to derive a nonzero size. The order the
+conditions are checked in is fixed — size completely first, then the first
+ratio's range, then the second's, then the derived size.
+
+The replaced library had four errors and a text collision: one message shared
+by three unrelated conditions, which made the message impossible to word
+honestly and told a caller who printed it nothing about what had happened. It
+also rejected a two-queue size of exactly one with a different error than a
+size of zero, a distinction that served nothing. And its ratio checks ran ahead
+of its size-of-one check, so `New2QParams(1, 2.0, 0.5)` answered with a ratio
+error rather than a size error — an ordering visible only in those two corners.
+
+The consuming build discards these errors unread, so nothing depends on either
+shape. What decided it is that five conditions reporting themselves is a
+precedence a reader holds in one sentence, and reproducing the collision cost
+paragraphs of wording gymnastics to say something untrue carefully.
+
+### A panic leaves the instance usable
+
+`links-licensing-c0ce.17`. An unhashable key raises a runtime panic from the
+operation that hit it, and the cache still answers afterwards: a caller that
+recovers holds a working cache. In the replaced library that instance was
+permanently blocked — every later call on it never returned, so recovering from
+the panic did not recover the cache.
+
+The grounds are maintenance, not taste. A block like that is what a mutex left
+locked by an escaping panic looks like, so reproducing it means deliberately
+not writing a deferred unlock: shipping a lock leak on purpose, forever, to
+match a hazard rather than a feature. Every method in this module defers its
+unlock without exception, which makes the property hold by construction rather
+than by anyone remembering it at each new method.
+
+The same ruling covers the zero-value case in the only form a zero value can
+express it: a second call on a zero-valued cache panics again, promptly,
+instead of blocking. One rule for both sites — two answers to one question is
+how a module ends up blocking in one place and usable in another for no reason
+anybody wrote down.
 
 ## Omissions
 

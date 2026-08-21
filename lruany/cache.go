@@ -9,6 +9,8 @@
 // at run time.
 package lruany
 
+import "github.com/promptctl/primitives/internal/recency"
+
 // DefaultEvictedBufferSize is exported as part of this package's surface for
 // callers that reference it. Nothing in this implementation reads it: no
 // behaviour here is buffered, batched or otherwise sized by it, and it is not
@@ -25,57 +27,70 @@ const DefaultEvictedBufferSize = 16
 // methods cannot produce. Keys and values are unconstrained, so — unlike
 // package lru — a key whose dynamic type is not comparable is a run-time
 // panic rather than a compile error; that is the price of the interface
-// surface, not a defect in it.
-type Cache struct{}
+// surface, not a defect in it. The zero value has a nil store, which is why
+// every method on it panics rather than quietly answering as an empty cache.
+type Cache struct {
+	store *recency.Store[any, any]
+}
 
 // New returns a cache holding at most size entries.
 func New(size int) (*Cache, error) {
-	panic(unimplemented("New", "links-licensing-c0ce.17"))
+	return NewWithEvict(size, nil)
 }
 
 // NewWithEvict returns a cache holding at most size entries, calling onEvict
-// for each entry that leaves it.
+// for each entry that leaves it. A nil onEvict is accepted and means nobody is
+// watching.
+//
+// A rejected size yields a nil cache alongside the error, never a pointer to
+// something half-built. A caller who checks the error skips cleanly; a caller
+// who ignores it crashes on the nil pointer at the first method call, which is
+// as loud as this module can be about a mistake it cannot prevent.
 func NewWithEvict(size int, onEvict func(key, value any)) (*Cache, error) {
-	panic(unimplemented("NewWithEvict", "links-licensing-c0ce.17"))
+	store, err := recency.NewStore[any, any](size, onEvict)
+	if err != nil {
+		return nil, err
+	}
+	return &Cache{store: store}, nil
 }
 
 // Add stores value under key and reports whether making room for it displaced
 // another entry.
 func (c *Cache) Add(key, value any) (evicted bool) {
-	panic(unimplemented("Cache.Add", "links-licensing-c0ce.17"))
+	return c.store.Add(key, value)
 }
 
 // Get returns the value stored under key and marks the entry most recently
 // used.
 func (c *Cache) Get(key any) (value any, ok bool) {
-	panic(unimplemented("Cache.Get", "links-licensing-c0ce.17"))
+	return c.store.Get(key)
 }
 
 // Contains reports whether key is present without disturbing recency.
 func (c *Cache) Contains(key any) bool {
-	panic(unimplemented("Cache.Contains", "links-licensing-c0ce.17"))
+	return c.store.Contains(key)
 }
 
 // Peek returns the value stored under key without disturbing recency.
 func (c *Cache) Peek(key any) (value any, ok bool) {
-	panic(unimplemented("Cache.Peek", "links-licensing-c0ce.17"))
+	return c.store.Peek(key)
 }
 
 // ContainsOrAdd stores value under key only if key is absent, reporting
 // whether it was already present and whether the store displaced an entry.
 func (c *Cache) ContainsOrAdd(key, value any) (ok, evicted bool) {
-	panic(unimplemented("Cache.ContainsOrAdd", "links-licensing-c0ce.17"))
+	return c.store.ContainsOrAdd(key, value)
 }
 
 // PeekOrAdd stores value under key only if key is absent, returning any value
 // already held there.
 func (c *Cache) PeekOrAdd(key, value any) (previous any, ok, evicted bool) {
-	panic(unimplemented("Cache.PeekOrAdd", "links-licensing-c0ce.17"))
+	return c.store.PeekOrAdd(key, value)
 }
 
 // Remove discards the entry under key and reports whether one was there.
 func (c *Cache) Remove(key any) (present bool) {
-	panic(unimplemented("Cache.Remove", "links-licensing-c0ce.17"))
+	return c.store.Remove(key)
 }
 
 // RemoveOldest discards the least recently used entry and returns it.
