@@ -1,6 +1,11 @@
 package recency
 
-import "testing"
+import (
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+)
 
 // The store's own rows of the constructor grid. They are asserted here because
 // this is the only place they are reachable: the store is internal by ruling,
@@ -137,5 +142,144 @@ func TestStoreOrAddVariants(t *testing.T) {
 	}
 	if value, ok := store.Get("fresh"); !ok || value != 9 {
 		t.Errorf("PeekOrAdd did not store the value: Get = (%d, %v)", value, ok)
+	}
+}
+
+// The subordinate layer's own legs of the whole-module conditions. They are
+// here because this is the only place the store is reachable: it is internal by
+// ruling, so no test outside the module can name it, and a claim asserted only
+// against the top-level caches would leave this layer unmeasured.
+
+// TestStoreEmptySlicesAreNotNil is R7 at the subordinate layer, both
+// instantiations. The two are separate compilations of one generic body.
+func TestStoreEmptySlicesAreNotNil(t *testing.T) {
+	concrete, err := NewStore[string, int](8, nil)
+	if err != nil {
+		t.Fatalf("constructing a store: %v", err)
+	}
+	if keys := concrete.Keys(); keys == nil || len(keys) != 0 {
+		t.Errorf("Keys on an empty Store[string, int] = %#v, want an empty non-nil slice", keys)
+	}
+	if values := concrete.Values(); values == nil || len(values) != 0 {
+		t.Errorf("Values on an empty Store[string, int] = %#v, want an empty non-nil slice", values)
+	}
+
+	anyTyped, err := NewStore[any, any](8, nil)
+	if err != nil {
+		t.Fatalf("constructing a store: %v", err)
+	}
+	if keys := anyTyped.Keys(); keys == nil || len(keys) != 0 {
+		t.Errorf("Keys on an empty Store[any, any] = %#v, want an empty non-nil slice", keys)
+	}
+	if values := anyTyped.Values(); values == nil || len(values) != 0 {
+		t.Errorf("Values on an empty Store[any, any] = %#v, want an empty non-nil slice", values)
+	}
+}
+
+// TestStoreOrderingSequence is the recency order asserted directly at this
+// layer, step by step. The top-level caches delegate here, so a failure at this
+// layer is the real location of a failure seen up there.
+func TestStoreOrderingSequence(t *testing.T) {
+	store, err := NewStore[string, int](8, nil)
+	if err != nil {
+		t.Fatalf("constructing a store: %v", err)
+	}
+
+	assertOrder := func(label string, want ...string) {
+		t.Helper()
+		got := store.Keys()
+		if len(got) != len(want) {
+			t.Errorf("%s: keys are %v, want %v", label, got, want)
+			return
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Errorf("%s: keys are %v, want %v", label, got, want)
+				return
+			}
+		}
+	}
+
+	store.Add("a", 1)
+	store.Add("b", 2)
+	store.Add("c", 3)
+	assertOrder("after three adds", "a", "b", "c")
+
+	store.Get("b")
+	assertOrder("after Get(b)", "a", "c", "b")
+
+	store.Peek("a")
+	assertOrder("after Peek(a)", "a", "c", "b")
+
+	store.Contains("c")
+	assertOrder("after Contains(c)", "a", "c", "b")
+
+	store.Add("a", 11)
+	assertOrder("after Add over the present key a", "c", "b", "a")
+}
+
+// TestStoreConcurrentUseIsSafe is R12's subordinate leg, driving the identical
+// method mix the top-level harness drives.
+//
+// This layer is safe by ruling rather than by inheritance, and the ruling was
+// made on maintenance grounds: an unsynchronised map does not race quietly. It
+// halts the process with a fatal error that no recover catches, so a caller who
+// misused an unsafe version of this type would lose the program rather than get
+// a wrong answer.
+func TestStoreConcurrentUseIsSafe(t *testing.T) {
+	const goroutines = 8
+	const operations = 3000
+
+	store, err := NewStore[string, int](64, nil)
+	if err != nil {
+		t.Fatalf("constructing a store: %v", err)
+	}
+
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		var wg sync.WaitGroup
+		for worker := range goroutines {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range operations {
+					key := fmt.Sprintf("k%d", (worker*7+i)%128)
+					switch i % 13 {
+					case 0, 1, 2:
+						store.Add(key, i)
+					case 3, 4, 5:
+						store.Get(key)
+					case 6:
+						store.Peek(key)
+					case 7:
+						store.Contains(key)
+					case 8:
+						store.ContainsOrAdd(key, i)
+					case 9:
+						store.PeekOrAdd(key, i)
+					case 10:
+						store.Remove(key)
+					case 11:
+						store.RemoveOldest()
+						store.GetOldest()
+						store.Len()
+					case 12:
+						store.Keys()
+						store.Values()
+						if i%(operations/4) == 0 {
+							store.Purge()
+						}
+					}
+				}
+			}()
+		}
+		wg.Wait()
+	}()
+
+	select {
+	case <-finished:
+	case <-time.After(60 * time.Second):
+		t.Fatal("the concurrent workload did not finish; the store deadlocked")
 	}
 }

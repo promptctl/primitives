@@ -23,19 +23,23 @@ var errNonPositiveCapacity = errors.New("cache capacity must be a positive numbe
 // EvictFunc is called with an entry that is leaving the store.
 type EvictFunc[K comparable, V any] func(key K, value V)
 
-// Store holds at most a fixed number of entries, discarding the least recently
-// used one to make room. It is safe for concurrent use.
+// Store holds at most a fixed number of entries and discards the least
+// recently used one to make room. It is safe for concurrent use.
 //
-// At this stage it is a plain map with no recency ordering and no capacity
-// eviction: links-licensing-c0ce.18 layers those on. The capacity is
-// nonetheless validated and kept from construction, because rejecting a bad
-// capacity is this constructor's job whether or not anything enforces the
-// bound yet.
+// The map answers "is this key here" and "how many entries are there"; the
+// order answers "which one goes next". Neither duplicates the other, and every
+// operation that changes one changes both — an entry present in one and absent
+// from the other is the bug this arrangement has to avoid, so insertion and
+// removal are funnelled through single helpers rather than written out at each
+// call site.
+//
+// [LAW:one-source-of-truth]
 type Store[K comparable, V any] struct {
 	mu       sync.Mutex
 	capacity int
 	onEvict  EvictFunc[K, V]
-	entries  map[K]V
+	entries  map[K]*entry[K, V]
+	order    order[K, V]
 }
 
 // NewStore returns a store holding at most capacity entries, calling onEvict
@@ -52,11 +56,13 @@ func NewStore[K comparable, V any](capacity int, onEvict EvictFunc[K, V]) (*Stor
 	if capacity <= 0 {
 		return nil, errNonPositiveCapacity
 	}
-	return &Store[K, V]{
+	store := &Store[K, V]{
 		capacity: capacity,
 		onEvict:  onEvict,
-		entries:  make(map[K]V, capacity),
-	}, nil
+		entries:  make(map[K]*entry[K, V], capacity),
+	}
+	store.order.reset()
+	return store, nil
 }
 
 // Every method below defers its unlock, without exception.
@@ -67,48 +73,78 @@ func NewStore[K comparable, V any](capacity int, onEvict EvictFunc[K, V]) (*Stor
 // permits, would hold a cache that hangs the next goroutine to touch it.
 // Recovering would not recover the cache. Deferring makes "a panic leaves the
 // instance usable" true by construction rather than by remembering.
+//
+// The helpers whose names end in Locked assume the caller already holds the
+// mutex. The requirement is in the name rather than in a comment above each one
+// because it has to be visible at the call site, where getting it wrong
+// deadlocks the instance.
+//
+// [LAW:no-ambient-temporal-coupling]
 
-// Add stores value under key. The evicted result is always false at this
-// stage; links-licensing-c0ce.18 owns the capacity bound that can make it true.
+// Add stores value under key and reports whether making room for it removed
+// another entry.
+//
+// Storing over a key that is already there replaces the value and refreshes the
+// entry's position, and removes nothing — so the result reports that an entry
+// LEFT, never that one was overwritten.
 func (s *Store[K, V]) Add(key K, value V) (evicted bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.entries[key] = value
-	return false
+	// This lookup is also where an unhashable key raises its panic, before
+	// anything has been changed. The instance is left exactly as it was.
+	if existing, present := s.entries[key]; present {
+		existing.value = value
+		s.order.touch(existing)
+		return false
+	}
+	return s.insertLocked(key, value)
 }
 
-// Get returns the value stored under key.
+// Get returns the value stored under key and makes the entry the most recently
+// used one.
 func (s *Store[K, V]) Get(key K) (V, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	value, ok := s.entries[key]
-	return value, ok
+	found, present := s.entries[key]
+	if !present {
+		var zero V
+		return zero, false
+	}
+	s.order.touch(found)
+	return found.value, true
 }
 
-// Contains reports whether key is present.
+// Contains reports whether key is present, leaving the recency order untouched.
 func (s *Store[K, V]) Contains(key K) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	_, ok := s.entries[key]
-	return ok
+	_, present := s.entries[key]
+	return present
 }
 
-// Peek returns the value stored under key. It is distinct from Get only once
-// recency exists to disturb; links-licensing-c0ce.18 is where the two part
-// ways.
+// Peek returns the value stored under key, leaving the recency order untouched.
 func (s *Store[K, V]) Peek(key K) (V, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	value, ok := s.entries[key]
-	return value, ok
+	found, present := s.entries[key]
+	if !present {
+		var zero V
+		return zero, false
+	}
+	return found.value, true
 }
 
 // ContainsOrAdd stores value under key only if key is absent. It reports
-// whether key was already present and whether storing displaced another entry.
+// whether key was already present and whether storing removed another entry.
+//
+// On a key that is already there this changes NOTHING: the value passed in is
+// discarded and the entry's position is not refreshed. That is what separates
+// it from Add, and it is the difference a caller is reaching for by calling
+// this instead.
 func (s *Store[K, V]) ContainsOrAdd(key K, value V) (ok, evicted bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -116,23 +152,22 @@ func (s *Store[K, V]) ContainsOrAdd(key K, value V) (ok, evicted bool) {
 	if _, present := s.entries[key]; present {
 		return true, false
 	}
-	s.entries[key] = value
-	return false, false
+	return false, s.insertLocked(key, value)
 }
 
 // PeekOrAdd stores value under key only if key is absent, returning whatever
-// value was already held there.
+// value was already held there. It is ContainsOrAdd with the existing value
+// handed back, and it disturbs a present entry exactly as little.
 func (s *Store[K, V]) PeekOrAdd(key K, value V) (previous V, ok, evicted bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if existing, present := s.entries[key]; present {
-		return existing, true, false
+		return existing.value, true, false
 	}
-	s.entries[key] = value
 
 	var zero V
-	return zero, false, false
+	return zero, false, s.insertLocked(key, value)
 }
 
 // Remove discards the entry under key and reports whether one was there.
@@ -140,13 +175,117 @@ func (s *Store[K, V]) Remove(key K) (present bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// The lookup and the delete both run every time. Skipping the delete when
-	// the key is absent would be a branch that changes nothing — deleting an
-	// absent key is already a no-op — and the branch would be one more path a
-	// reader has to walk.
-	//
-	// [LAW:dataflow-not-control-flow]
-	_, present = s.entries[key]
-	delete(s.entries, key)
-	return present
+	found, present := s.entries[key]
+	if !present {
+		return false
+	}
+	s.dropLocked(found)
+	return true
+}
+
+// RemoveOldest discards the entry that Add would displace next and returns it.
+func (s *Store[K, V]) RemoveOldest() (key K, value V, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(s.entries) == 0 {
+		var zeroKey K
+		var zeroValue V
+		return zeroKey, zeroValue, false
+	}
+	found := s.order.oldest()
+	s.dropLocked(found)
+	return found.key, found.value, true
+}
+
+// GetOldest returns the entry that Add would displace next, removing nothing
+// and changing no position. Looking at what is about to go is not using it.
+func (s *Store[K, V]) GetOldest() (key K, value V, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(s.entries) == 0 {
+		var zeroKey K
+		var zeroValue V
+		return zeroKey, zeroValue, false
+	}
+	found := s.order.oldest()
+	return found.key, found.value, true
+}
+
+// Keys returns the keys the store holds, least recently used first.
+//
+// The slice is freshly allocated and shares nothing with the store or with any
+// slice a previous call returned, so a caller may sort it, truncate it or write
+// through it freely. On an empty store it is length zero and NOT nil — a caller
+// comparing the result against nil can tell "no entries" from "no answer".
+func (s *Store[K, V]) Keys() []K {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	keys := make([]K, 0, len(s.entries))
+	s.order.each(func(e *entry[K, V]) { keys = append(keys, e.key) })
+	return keys
+}
+
+// Values returns the values the store holds, least recently used first, index
+// for index with [Store.Keys]. Values are handed back as they were stored, by
+// identity and never copied.
+func (s *Store[K, V]) Values() []V {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	values := make([]V, 0, len(s.entries))
+	s.order.each(func(e *entry[K, V]) { values = append(values, e.value) })
+	return values
+}
+
+// Len returns how many entries the store holds. It never exceeds the capacity.
+func (s *Store[K, V]) Len() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.entries)
+}
+
+// Purge discards every entry and leaves the store immediately reusable. It is
+// not a teardown: a subsequent Add stores normally.
+func (s *Store[K, V]) Purge() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	clear(s.entries)
+	s.order.reset()
+}
+
+// insertLocked stores a key known to be absent, evicting the least recently
+// used entry if that put the store over capacity.
+//
+// Both writes that add an entry live here, and only here. An entry in the map
+// but not in the order — or the reverse — is a cache that miscounts or evicts
+// the wrong thing, and the way to make that unrepresentable is to have one
+// place where an entry comes into existence.
+func (s *Store[K, V]) insertLocked(key K, value V) (evicted bool) {
+	fresh := &entry[K, V]{key: key, value: value}
+
+	// The map write comes first: it is what panics on an unhashable key, and
+	// panicking before the order is touched leaves the two consistent.
+	s.entries[key] = fresh
+	s.order.markNewest(fresh)
+
+	if len(s.entries) <= s.capacity {
+		return false
+	}
+	s.dropLocked(s.order.oldest())
+	return true
+}
+
+// dropLocked removes one entry from both the map and the order.
+//
+// links-licensing-c0ce.20 owns telling the caller's eviction callback about it;
+// this is where that call will go, so that every departure is announced from
+// one place rather than from each of the several methods that can cause one.
+func (s *Store[K, V]) dropLocked(e *entry[K, V]) {
+	delete(s.entries, e.key)
+	s.order.remove(e)
 }

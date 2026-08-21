@@ -164,25 +164,42 @@ func TestF13ZeroValuePanics(t *testing.T) {
 	}
 }
 
-// TestF13ZeroValueSecondCallPanicsAgain is the zero-value form of the ruling
-// that no panic ever leaves an instance blocking.
+// TestF13R16ZeroValuedCacheSecondCallPanicsAgain is the zero-value form of the
+// ruling that no panic ever leaves an instance blocking.
 //
 // A zero value has no working bodies, so "returns normally" cannot be the
 // assertion here. Returning control to the caller — by panicking again,
 // promptly — is. What it rules out is the second call blocking forever, which
 // is what a mutex left locked by the first one would produce.
-func TestF13ZeroValueSecondCallPanicsAgain(t *testing.T) {
-	t.Skip("links-licensing-c0ce.18 un-skips the Cache site as its R16; links-licensing-c0ce.21 un-skips the TwoQueueCache site as its Q16")
-
+//
+// This is the Cache site, and it runs now: Len has a real body, so the panic
+// under test is a nil dereference reaching a real method rather than a stub
+// refusing to exist. The TwoQueueCache site is the same claim against bodies
+// that do not exist yet, and waits below.
+func TestF13R16ZeroValuedCacheSecondCallPanicsAgain(t *testing.T) {
 	for _, v := range versions() {
 		cache := v.zeroCache()
-		recoverFrom(func() { cache.Len() })
+		if !panicsPromptly(func() { cache.Len() }) {
+			t.Fatalf("%s: the first Len on a zero-valued Cache did not panic, so this asserts nothing", v.name)
+		}
 		if !panicsPromptly(func() { cache.Len() }) {
 			t.Errorf("%s: the second Len on a zero-valued Cache blocked instead of panicking again", v.name)
 		}
+	}
+}
 
+// TestF13ZeroValuedTwoQueueSecondCallPanicsAgain is the same claim at the
+// two-queue site, where every method is still a stub that panics before
+// touching the receiver. Against those, the assertion would pass without
+// measuring the thing it names.
+func TestF13ZeroValuedTwoQueueSecondCallPanicsAgain(t *testing.T) {
+	t.Skip("links-licensing-c0ce.21 un-skips this as its Q16, once the two-queue type has bodies to panic from")
+
+	for _, v := range versions() {
 		twoQueue := v.zeroTwoQueue()
-		recoverFrom(func() { twoQueue.Len() })
+		if !panicsPromptly(func() { twoQueue.Len() }) {
+			t.Fatalf("%s: the first Len on a zero-valued TwoQueueCache did not panic", v.name)
+		}
 		if !panicsPromptly(func() { twoQueue.Len() }) {
 			t.Errorf("%s: the second Len on a zero-valued TwoQueueCache blocked instead of panicking again", v.name)
 		}

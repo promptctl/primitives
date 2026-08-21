@@ -136,6 +136,22 @@ What is genuinely per-ticket is what was read. For this one:
 
 Nothing relating to the replaced library, in any form.
 
+### links-licensing-c0ce.18 — the recency core
+
+Same process, same profile, same stage-4 session; see the note under `.17`.
+
+Read for this ticket: lit ticket `links-licensing-c0ce.18`; the Go standard
+library documentation already held for `sync`, `clear` on maps, and the
+guarantee that `make` returns a non-nil slice at length zero; this module's own
+source and test output. Nothing relating to the replaced library.
+
+The doubly-linked recency order is written from the ordinary textbook
+construction of a least-recently-used cache — a hash map from key to node,
+paired with a list ordered by use, so that lookup and repositioning are both
+constant time. That pairing is standard algorithm material found in any data
+structures text; nothing about this module's version of it was taken from the
+library being replaced, which was not read.
+
 ## Additions
 
 Surface this module ships that the replaced library did not have. All three are
@@ -226,6 +242,31 @@ express it: a second call on a zero-valued cache panics again, promptly,
 instead of blocking. One rule for both sites — two answers to one question is
 how a module ends up blocking in one place and usable in another for no reason
 anybody wrote down.
+
+### The subordinate layer is safe for concurrent use
+
+`links-licensing-c0ce.18`. Every type in this module is safe for concurrent use
+by multiple goroutines, the internal store included. In the replaced library
+the subordinate layer was not: several goroutines adding and reading against
+one shared instance halted the program with a fatal runtime error reporting
+unsynchronised access.
+
+The change is observable — a caller driving the replaced layer concurrently got
+a dead process and gets correct answers from this one — which is why it is
+recorded here rather than treated as an internal detail. No correct program
+breaks on it, because nothing can depend on the *absence* of a guarantee.
+
+The grounds are maintenance. The failure that version produced is not the
+ordinary kind: a concurrent map access is a fatal runtime error, not a panic,
+so no `recover` catches it and the whole process dies rather than the offending
+goroutine. Shipping a type whose misuse takes the program down, in a module
+this org maintains forever, to preserve fidelity to a hazard, is a trade with
+nothing on the other side. The cost of the guarantee is one uncontended mutex
+acquisition on a path that is already doing map work.
+
+It also removes a failure channel from the module's surface. Construction
+returns an error and misuse panics; there is no third way for this module to
+fail, and there is no unsynchronised shared type left that could introduce one.
 
 ## Omissions
 

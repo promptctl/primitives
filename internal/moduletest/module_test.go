@@ -104,6 +104,7 @@ func TestF15DivergencesRecorded(t *testing.T) {
 		"### A rejecting constructor returns nil",
 		"### The error surface is regularized",
 		"### A panic leaves the instance usable",
+		"### The subordinate layer is safe for concurrent use",
 	} {
 		if !strings.Contains(body, heading) {
 			t.Errorf("PROVENANCE-ATTESTATIONS.md does not record the divergence %q", heading)

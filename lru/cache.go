@@ -91,32 +91,32 @@ func (c *Cache[K, V]) Remove(key K) (present bool) {
 
 // RemoveOldest discards the least recently used entry and returns it.
 func (c *Cache[K, V]) RemoveOldest() (key K, value V, ok bool) {
-	panic(unimplemented("Cache.RemoveOldest", "links-licensing-c0ce.18"))
+	return c.store.RemoveOldest()
 }
 
 // GetOldest returns the least recently used entry without discarding it.
 func (c *Cache[K, V]) GetOldest() (key K, value V, ok bool) {
-	panic(unimplemented("Cache.GetOldest", "links-licensing-c0ce.18"))
+	return c.store.GetOldest()
 }
 
 // Keys returns the keys the cache holds, oldest first.
 func (c *Cache[K, V]) Keys() []K {
-	panic(unimplemented("Cache.Keys", "links-licensing-c0ce.18"))
+	return c.store.Keys()
 }
 
 // Values returns the values the cache holds, oldest first.
 func (c *Cache[K, V]) Values() []V {
-	panic(unimplemented("Cache.Values", "links-licensing-c0ce.18"))
+	return c.store.Values()
 }
 
 // Len returns how many entries the cache holds.
 func (c *Cache[K, V]) Len() int {
-	panic(unimplemented("Cache.Len", "links-licensing-c0ce.18"))
+	return c.store.Len()
 }
 
 // Purge discards every entry.
 func (c *Cache[K, V]) Purge() {
-	panic(unimplemented("Cache.Purge", "links-licensing-c0ce.18"))
+	c.store.Purge()
 }
 
 // Resize sets the capacity to size and returns how many entries the call
