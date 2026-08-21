@@ -161,6 +161,19 @@ specification's rules already held for the `max` builtin and for loop
 termination; this module's own source and test output. Nothing relating to the
 replaced library.
 
+### links-licensing-c0ce.20 — the eviction callback
+
+Same process, same profile, same stage-4 session; see the note under `.17`.
+
+Read for this ticket: lit ticket `links-licensing-c0ce.20`; the Go
+specification's rules already held for deferred-call ordering (last registered
+runs first) and for the absence of a re-entrant mutex in `sync`, which together
+decided the collect-unlock-announce arrangement; this module's own source and
+test output. Nothing relating to the replaced library.
+
+The purge-order determinism recorded below was measured in this session:
+twelve purges of a twelve-entry cache, both versions, one order each time.
+
 ## Additions
 
 Surface this module ships that the replaced library did not have. All three are
@@ -293,6 +306,47 @@ choice is between two unread numbers, and this module returns the one the
 method name promises and a caller would guess. The other one is not a different
 convention; it is an expression that happens to equal the removal count over
 the range anybody exercises.
+
+### Purge announces evictions in a deterministic order
+
+`links-licensing-c0ce.20`. When a purged cache has an eviction callback, this
+module invokes it once per entry, least recently used first, and the sequence
+is the same on every repetition. Measured here: twelve purges of a
+twelve-entry cache produced one order, twelve times, in both versions.
+
+In the replaced library the order was not reproducible — twelve purges of
+twelve entries produced twelve different orders, and at four entries one
+version produced four distinct orders in twelve trials and the other two. Only
+the count was reliable there.
+
+Determinism is caller-visible, which is the only reason this is written down: a
+caller who ran twelve identical purges and compared the sequences could tell
+the two apart. Nothing was done to obtain it and nothing would be done to avoid
+it. It falls out of announcing entries in the order the cache already holds
+them, and deliberately reproducing non-determinism would mean adding a
+shuffle — work, to make a module less predictable, in service of matching an
+accident.
+
+This module's contract does not include a purge order, and its own test asserts
+the count and the membership rather than the sequence. A caller relying on the
+observed order is relying on something nothing promises.
+
+### A write into a zero-capacity cache announces the discarded entry
+
+`links-licensing-c0ce.20`. After a `Resize` to zero or below, a cache takes
+writes and keeps nothing, reporting an eviction each time. The eviction
+callback fires once there, with the key and value just offered — the entry that
+was discarded, which is the incoming one rather than an existing one.
+
+This case was never measured, and both answers were defensible. Firing keeps
+the eviction flag and the callback in step, so that no write reports an
+eviction without a matching call. Not firing would follow from reading the
+callback as "entries LEAVING the cache", which is equally coherent and needs a
+special case written down and tested forever. The first reading has no special
+case in it, and that decided it.
+
+The state is not hypothetical: any caller that resizes to zero and keeps
+writing reaches it, and the resize rule forbids guarding against it.
 
 ## Omissions
 

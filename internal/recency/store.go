@@ -88,6 +88,9 @@ func NewStore[K comparable, V any](capacity int, onEvict EvictFunc[K, V]) (*Stor
 // entry's position, and removes nothing — so the result reports that an entry
 // LEFT, never that one was overwritten.
 func (s *Store[K, V]) Add(key K, value V) (evicted bool) {
+	var departed departures[K, V]
+	defer departed.announceTo(s.onEvict)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -98,7 +101,7 @@ func (s *Store[K, V]) Add(key K, value V) (evicted bool) {
 		s.order.touch(existing)
 		return false
 	}
-	return s.insertLocked(key, value)
+	return s.insertLocked(key, value, &departed)
 }
 
 // Get returns the value stored under key and makes the entry the most recently
@@ -146,19 +149,25 @@ func (s *Store[K, V]) Peek(key K) (V, bool) {
 // it from Add, and it is the difference a caller is reaching for by calling
 // this instead.
 func (s *Store[K, V]) ContainsOrAdd(key K, value V) (ok, evicted bool) {
+	var departed departures[K, V]
+	defer departed.announceTo(s.onEvict)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if _, present := s.entries[key]; present {
 		return true, false
 	}
-	return false, s.insertLocked(key, value)
+	return false, s.insertLocked(key, value, &departed)
 }
 
 // PeekOrAdd stores value under key only if key is absent, returning whatever
 // value was already held there. It is ContainsOrAdd with the existing value
 // handed back, and it disturbs a present entry exactly as little.
 func (s *Store[K, V]) PeekOrAdd(key K, value V) (previous V, ok, evicted bool) {
+	var departed departures[K, V]
+	defer departed.announceTo(s.onEvict)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -167,11 +176,14 @@ func (s *Store[K, V]) PeekOrAdd(key K, value V) (previous V, ok, evicted bool) {
 	}
 
 	var zero V
-	return zero, false, s.insertLocked(key, value)
+	return zero, false, s.insertLocked(key, value, &departed)
 }
 
 // Remove discards the entry under key and reports whether one was there.
 func (s *Store[K, V]) Remove(key K) (present bool) {
+	var departed departures[K, V]
+	defer departed.announceTo(s.onEvict)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -179,12 +191,15 @@ func (s *Store[K, V]) Remove(key K) (present bool) {
 	if !present {
 		return false
 	}
-	s.dropLocked(found)
+	s.dropLocked(found, &departed)
 	return true
 }
 
 // RemoveOldest discards the entry that Add would displace next and returns it.
 func (s *Store[K, V]) RemoveOldest() (key K, value V, ok bool) {
+	var departed departures[K, V]
+	defer departed.announceTo(s.onEvict)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -194,7 +209,7 @@ func (s *Store[K, V]) RemoveOldest() (key K, value V, ok bool) {
 		return zeroKey, zeroValue, false
 	}
 	found := s.order.oldest()
-	s.dropLocked(found)
+	s.dropLocked(found, &departed)
 	return found.key, found.value, true
 }
 
@@ -251,9 +266,13 @@ func (s *Store[K, V]) Len() int {
 // Purge discards every entry and leaves the store immediately reusable. It is
 // not a teardown: a subsequent Add stores normally.
 func (s *Store[K, V]) Purge() {
+	var departed departures[K, V]
+	defer departed.announceTo(s.onEvict)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.order.each(func(e *entry[K, V]) { departed.add(s.onEvict, e.key, e.value) })
 	clear(s.entries)
 	s.order.reset()
 }
@@ -265,7 +284,7 @@ func (s *Store[K, V]) Purge() {
 // but not in the order — or the reverse — is a cache that miscounts or evicts
 // the wrong thing, and the way to make that unrepresentable is to have one
 // place where an entry comes into existence.
-func (s *Store[K, V]) insertLocked(key K, value V) (evicted bool) {
+func (s *Store[K, V]) insertLocked(key K, value V, departed *departures[K, V]) (evicted bool) {
 	fresh := &entry[K, V]{key: key, value: value}
 
 	// The map write comes first: it is what panics on an unhashable key, and
@@ -276,18 +295,27 @@ func (s *Store[K, V]) insertLocked(key K, value V) (evicted bool) {
 	if len(s.entries) <= s.capacity {
 		return false
 	}
-	s.dropLocked(s.order.oldest())
+	// At a capacity of zero or below — reachable only through Resize — the
+	// entry just stored is itself the oldest, so this discards the incoming
+	// pair and announces it. That keeps the flag and the channel in step: no
+	// write reports an eviction without a matching call.
+	s.dropLocked(s.order.oldest(), departed)
 	return true
 }
 
-// dropLocked removes one entry from both the map and the order.
+// dropLocked removes one entry from both the map and the order, and records it
+// for announcement once the lock is released.
 //
-// links-licensing-c0ce.20 owns telling the caller's eviction callback about it;
-// this is where that call will go, so that every departure is announced from
-// one place rather than from each of the several methods that can cause one.
-func (s *Store[K, V]) dropLocked(e *entry[K, V]) {
+// The collector is a parameter rather than a field, so that every removal has
+// to say where its departure goes. A method that removed an entry without
+// announcing it would have to leave the argument out, which does not compile.
+//
+// [LAW:one-source-of-truth] Every entry that leaves this store leaves through
+// here, so "was the callback told" has one answer and not one per method.
+func (s *Store[K, V]) dropLocked(e *entry[K, V], departed *departures[K, V]) {
 	delete(s.entries, e.key)
 	s.order.remove(e)
+	departed.add(s.onEvict, e.key, e.value)
 }
 
 // Resize sets the capacity to the given number of entries and immediately
@@ -303,6 +331,9 @@ func (s *Store[K, V]) dropLocked(e *entry[K, V]) {
 // The count is what this call removed, which is the occupancy before minus the
 // occupancy after and is never negative.
 func (s *Store[K, V]) Resize(capacity int) (removed int) {
+	var departed departures[K, V]
+	defer departed.announceTo(s.onEvict)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -314,7 +345,7 @@ func (s *Store[K, V]) Resize(capacity int) (removed int) {
 	// empties the store, and "smaller than empty" is not a state to keep
 	// removing toward.
 	for target := max(capacity, 0); len(s.entries) > target; {
-		s.dropLocked(s.order.oldest())
+		s.dropLocked(s.order.oldest(), &departed)
 	}
 	return before - len(s.entries)
 }

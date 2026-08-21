@@ -106,6 +106,8 @@ func TestF15DivergencesRecorded(t *testing.T) {
 		"### A panic leaves the instance usable",
 		"### The subordinate layer is safe for concurrent use",
 		"### Resize returns the number of entries it removed",
+		"### Purge announces evictions in a deterministic order",
+		"### A write into a zero-capacity cache announces the discarded entry",
 	} {
 		if !strings.Contains(body, heading) {
 			t.Errorf("PROVENANCE-ATTESTATIONS.md does not record the divergence %q", heading)
