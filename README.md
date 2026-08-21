@@ -22,7 +22,16 @@ with keys and values as `any`. Same method sets, same behaviour. New code should
 prefer `lru`, which catches at compile time the type confusions this one can
 only discover at run time.
 
-Every type in both packages is safe for concurrent use.
+**`filelock`** — a kernel-enforced advisory file lock (POSIX flock(2), Win32
+LockFileEx) behind two surfaces: `Acquire`, a shared/exclusive acquisition
+loop that reports contention as a value, and `Lock`, a reusable exclusive
+handle with non-blocking, deadline-bounded, and blocking takes. A hold dies
+with its process — SIGKILL included — so exclusive acquisition doubles as
+kernel-attested liveness evidence.
+
+Every type in the cache packages is safe for concurrent use; a `filelock.Lock`
+handle models one holder (use one handle, or one `Acquire` call, per
+prospective holder).
 
 ```go
 cache, err := lru.New[string, int](1024)
@@ -44,3 +53,10 @@ never read the MPL-2.0 library they replace. [PROVENANCE.md](PROVENANCE.md) is
 the record: what was read, the sandbox that enforced it, and every ruling and
 known difference. Read it before relying on the MIT claim — that is what it is
 there for.
+
+The filelock package rests on a different ground: it is this org's own
+pre-existing MIT lock primitive moved here, plus a handle surface written
+against the black-box contract of its Apache-2.0 call sites — nothing in it
+reimplements the LGPL module it displaces. Its record is the
+`links-licensing-c0ce.4` section of
+[PROVENANCE-ATTESTATIONS.md](PROVENANCE-ATTESTATIONS.md).

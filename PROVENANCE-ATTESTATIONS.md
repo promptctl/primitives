@@ -1,6 +1,8 @@
 # Provenance attestations
 
-This module is a clean-room reimplementation. It replaces a cache library
+This module's cache packages are a clean-room reimplementation. (The
+`filelock` package is not — its different ground is recorded in its own
+section at the end of this file.) The clean room replaced a cache library
 whose license the org bans, and the replacement is worth exactly what its
 provenance is worth: an MIT assertion nobody can substantiate is worse than
 the honest copyleft row it replaced.
@@ -435,3 +437,41 @@ this module ships; it is not a description of anything this module builds.
   not a finding about the replaced library. If a consuming file turns out to
   call the type, that falsifies the premise rather than the work: the type then
   gets specified by an agent behind the wall, and never by reading anything.
+
+## links-licensing-c0ce.4 — the filelock package
+
+The `filelock` package is not part of the cache clean room and rests on a
+different ground: nothing in it reimplements anything. Its provenance is
+recorded here because this file is the module's one durable ledger, not
+because any wall applied.
+
+**Where the code came from.** The `Acquire` surface — the acquisition loop,
+its package doc's kernel-liveness contract, and both platform files' lock
+seams — moved verbatim from `internal/filelock` of
+`github.com/promptctl/links-issue-tracker`, code this org wrote for its own
+workspace locking before the licensing epic existed and already shipped under
+MIT. The Windows file was re-bound from `golang.org/x/sys/windows` to direct
+`kernel32` proc binds so this module stays free of dependencies outside the
+standard library; the flag and errno constants carry their documented Win32
+values.
+
+**The addition.** The `Lock` handle (`New`, `Lock`, `TryLock`,
+`LockWithTimeout`, `Unlock`, and the `ErrLocked` / `ErrTimeout` sentinels) is
+new code layered on the same internal seam, written for callers structured
+around a reusable lock object — the shape the org's dolt fork needs to retire
+`github.com/dolthub/fslock` (LGPL-3.0) from its imports. Its contract was
+derived from exactly two sources: the black-box behavior the fork's nine
+Apache-2.0 call sites rely on (contention as an identity-comparable sentinel
+from a non-blocking try, deadline expiry as a distinct sentinel, an unbounded
+blocking take, release-and-retake cycles on one handle), and this module's own
+tests. fslock's source was never opened while any of this was written — the
+constraint the substitution ticket set, kept the same way the cache wall was:
+the semantics were read off the call sites, which the org may read under its
+fork, and off nothing else.
+
+**Divergences anyone could observe** against the module this package helps
+retire: lifecycle misuse is loud where it was unobserved — `Unlock` of an
+unheld handle returns an error rather than any other outcome, and re-locking
+a handle that already holds returns `ErrLocked` immediately on every surface
+instead of whatever the retired module did (unknown, unread). Sentinel error
+TEXTS are this package's own; only the identities are contract.

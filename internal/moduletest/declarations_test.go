@@ -13,24 +13,16 @@ import (
 	"testing"
 )
 
-// topLevelPackages are the two import paths .5 rewrites the consuming build
-// onto. Everything else this module contains must be unexported or fenced
-// under internal/.
-var topLevelPackages = []string{
-	"github.com/promptctl/primitives/lru",
-	"github.com/promptctl/primitives/lruany",
-}
-
-// exportedTopLevelDecls is the complete list of exported package-level
-// functions and values each top-level package may declare. Both packages get
-// the same list because their surfaces are identical by ruling.
+// cacheTopLevelDecls is the complete list of exported package-level
+// functions and values each cache package may declare. Both cache packages
+// get the same list because their surfaces are identical by ruling.
 //
 // The constructors that are absent matter more than the ones present: there is
 // no New2QWithEvict and no NewTwoQueueWithEvict on either version, because
 // TwoQueueCache notifies nobody when an entry leaves. Adding one is a kindness
 // an implementer offers unprompted, and it is observable, so this list is what
 // stops it.
-var exportedTopLevelDecls = []string{
+var cacheTopLevelDecls = []string{
 	"Default2QGhostEntries",
 	"Default2QRecentRatio",
 	"DefaultEvictedBufferSize",
@@ -38,6 +30,36 @@ var exportedTopLevelDecls = []string{
 	"New2Q",
 	"New2QParams",
 	"NewWithEvict",
+}
+
+// exportedDeclsByPackage is the module's entire importable surface: every
+// top-level package, mapped to the complete list of exported package-level
+// functions and values it may declare. Everything else this module contains
+// must be unexported or fenced under internal/. The two cache packages are
+// the import paths .5 rewrote the consuming build onto; filelock joined
+// under links-licensing-c0ce.4. [LAW:one-source-of-truth] Both surface tests
+// below derive from this one map.
+var exportedDeclsByPackage = map[string][]string{
+	"github.com/promptctl/primitives/lru":    cacheTopLevelDecls,
+	"github.com/promptctl/primitives/lruany": cacheTopLevelDecls,
+	"github.com/promptctl/primitives/filelock": {
+		"Acquire",
+		"ErrLocked",
+		"ErrTimeout",
+		"New",
+		"SleepWithContext",
+	},
+}
+
+// topLevelPackages is derived from exportedDeclsByPackage; the map's key set
+// is the one authority on what this module lets importers see.
+func topLevelPackagesSorted() []string {
+	var pkgs []string
+	for pkg := range exportedDeclsByPackage {
+		pkgs = append(pkgs, pkg)
+	}
+	sort.Strings(pkgs)
+	return pkgs
 }
 
 // moduleRoot returns the directory holding go.mod. It starts from this file's
@@ -66,11 +88,11 @@ func moduleRoot(t *testing.T) string {
 	}
 }
 
-// TestS3OnlyTwoImportablePackages asserts that the module offers exactly the
-// two top-level packages to importers. `go list` is the authority here rather
-// than a directory walk, because a directory walk would be a second, weaker
-// model of what the go command considers a package.
-func TestS3OnlyTwoImportablePackages(t *testing.T) {
+// TestS3OnlyEnumeratedImportablePackages asserts that the module offers
+// exactly the enumerated top-level packages to importers. `go list` is the
+// authority here rather than a directory walk, because a directory walk would
+// be a second, weaker model of what the go command considers a package.
+func TestS3OnlyEnumeratedImportablePackages(t *testing.T) {
 	root := moduleRoot(t)
 	cmd := exec.Command("go", "list", "./...")
 	cmd.Dir = root
@@ -94,8 +116,7 @@ func TestS3OnlyTwoImportablePackages(t *testing.T) {
 	}
 	sort.Strings(importable)
 
-	want := append([]string(nil), topLevelPackages...)
-	sort.Strings(want)
+	want := topLevelPackagesSorted()
 	if strings.Join(importable, ",") != strings.Join(want, ",") {
 		t.Errorf("importable packages\n got: %v\nwant: %v", importable, want)
 	}
@@ -111,11 +132,11 @@ func TestS3OnlyTwoImportablePackages(t *testing.T) {
 // that catches an *extra* declaration has to read the source.
 func TestS6NoUnenumeratedExportedDeclarations(t *testing.T) {
 	root := moduleRoot(t)
-	for _, pkg := range topLevelPackages {
+	for _, pkg := range topLevelPackagesSorted() {
 		dir := filepath.Join(root, filepath.Base(pkg))
 		got := exportedDeclsIn(t, dir)
 
-		want := append([]string(nil), exportedTopLevelDecls...)
+		want := append([]string(nil), exportedDeclsByPackage[pkg]...)
 		sort.Strings(want)
 
 		if strings.Join(got, ",") != strings.Join(want, ",") {
