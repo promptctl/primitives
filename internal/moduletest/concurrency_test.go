@@ -28,37 +28,50 @@ const (
 // interleaving these operations gets some valid sequence of them, not a
 // particular one.
 //
-// TODO(links-licensing-c0ce.22): add the Resize leg.
-// TODO(links-licensing-c0ce.22): add the eviction-callback leg.
+// It runs whole here: Resize is in the mix, the least-recently-used cache is
+// built through NewWithEvict so an eviction callback fires throughout, and both
+// top-level types are driven. The two-queue type takes no callback — no
+// constructor for one exists — so it is driven without.
 //
-// Neither is deferred to the ticket that writes the body. Resize belongs to
-// links-licensing-c0ce.19 and the callback to .20, but neither of those is told
-// to touch this condition — the marker names whoever un-does it, and that is
-// .22, the first point at which every method this harness would reach for is
-// real.
+// The live callback is the part worth naming. The callback is invoked with the
+// lock released, which is what lets it re-enter the cache; that window is only
+// as safe as this run says it is.
 func TestR12ConcurrentUseIsSafe(t *testing.T) {
 	for _, v := range versions() {
-		cache := newCacheOfSize(t, v, 64)
+		seen := &watcher{}
+		built := v.newCacheWithEvict(64, seen.record)
+		if built.err != nil {
+			t.Fatalf("%s: constructing a watched cache: %v", v.name, built.err)
+		}
+		cache := built.cache
+		twoQueue := newTwoQueueOfSize(t, v, 64)
 
 		finished := returnsPromptly(func() {
 			var wg sync.WaitGroup
 			for worker := range concurrencyGoroutines {
-				wg.Add(1)
+				wg.Add(2)
 				go func() {
 					defer wg.Done()
 					driveConcurrently(cache, worker)
+				}()
+				go func() {
+					defer wg.Done()
+					driveTwoQueueConcurrently(twoQueue, worker)
 				}()
 			}
 			wg.Wait()
 		})
 		if !finished {
-			t.Errorf("%s: the concurrent workload did not finish; the cache deadlocked", v.name)
+			t.Errorf("%s: the concurrent workload did not finish; a cache deadlocked", v.name)
+		}
+		if seen.count() == 0 {
+			t.Errorf("%s: the eviction callback never fired, so the live-callback leg measured nothing", v.name)
 		}
 	}
 }
 
 // driveConcurrently runs one worker's share of the mixed workload. Every method
-// with a real body appears, so a lock missing from any one of them is a race the
+// the type carries appears, so a lock missing from any one of them is a race the
 // detector reports rather than one nobody drove.
 func driveConcurrently(cache cacheUnderTest, worker int) {
 	for i := range concurrencyOperations {
@@ -86,6 +99,7 @@ func driveConcurrently(cache cacheUnderTest, worker int) {
 			cache.RemoveOldest()
 			cache.GetOldest()
 			cache.Len()
+			cache.Resize(32 + i%96)
 		case 12:
 			cache.Keys()
 			cache.Values()

@@ -494,9 +494,9 @@ func TestR13DynamicTypeIsPartOfKeyIdentity(t *testing.T) {
 // holding the same object, not a snapshot — and a cache that copied would look
 // correct on every test that stores an int.
 //
-// TODO(links-licensing-c0ce.22): add the eviction-callback leg — that the value
-// handed to the callback is the identical value too. The callback has no
-// invocation path until links-licensing-c0ce.20.
+// The eviction callback is included: a value on its way out reaches the callback
+// as the same pointer it was stored as, so a caller releasing a resource in its
+// callback releases the one that left.
 func TestR14ValuesAreStoredByIdentity(t *testing.T) {
 	type box struct{ n int }
 
@@ -528,6 +528,20 @@ func TestR14ValuesAreStoredByIdentity(t *testing.T) {
 
 		if values := cache.Values(); len(values) != 1 || values[0] != any(stored) {
 			t.Errorf("%s: Values did not return the stored pointer by identity", v.name)
+		}
+
+		// The callback leg: the value handed out on eviction is the identical
+		// pointer, not a copy of it.
+		var evicted any
+		watched := v.newCacheWithEvict(1, func(_, value any) { evicted = value })
+		if watched.err != nil {
+			t.Fatalf("%s: constructing a watched cache: %v", v.name, watched.err)
+		}
+		leaving := &box{n: 5}
+		watched.cache.Add("leaving", leaving)
+		watched.cache.Add("replacement", "other")
+		if evicted != any(leaving) {
+			t.Errorf("%s: the eviction callback received a different pointer than was stored", v.name)
 		}
 
 		// A stored slice is the caller's slice: writing through what comes back

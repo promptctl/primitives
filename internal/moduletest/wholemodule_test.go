@@ -2,15 +2,12 @@ package moduletest
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
-
-	"github.com/promptctl/primitives/lru"
 )
 
 // silenceChildEnv marks the child process S9 spawns. Seeing it set, the test
@@ -101,81 +98,10 @@ func TestS10NoGoroutineLeak(t *testing.T) {
 	}
 }
 
-// TestS11Independence asserts that two separately constructed caches do not
-// disturb each other. It is the observable half of "this module holds no
-// package-level mutable state": such state is invisible until it reaches a
-// caller, and when it does, it arrives as exactly this — one cache's contents,
-// counts or ordering moving because of what happened to another.
-//
-// It cannot run here and it must exist here. Against panicking stubs there are
-// no evictions to interleave, and the recover harness that makes S9 and S10
-// meaningful would make this one pass while measuring nothing — which is worse
-// than not running it, because a shared package-level map would ship green.
-func TestS11Independence(t *testing.T) {
-	t.Skip("links-licensing-c0ce.22 un-skips this: it needs real evictions, which do not exist until the bodies do")
-	// TODO(links-licensing-c0ce.22): add the eviction-callback leg
-
-	const capacity = 3
-	const overflow = 6
-
-	first, err := lru.New[string, int](capacity)
-	if err != nil {
-		t.Fatalf("constructing the first cache: %v", err)
-	}
-	second, err := lru.New[string, int](capacity)
-	if err != nil {
-		t.Fatalf("constructing the second cache: %v", err)
-	}
-
-	// Interleaved writes, each cache overflowing its capacity twice over.
-	for i := range overflow {
-		first.Add(fmt.Sprintf("first-%d", i), i)
-		second.Add(fmt.Sprintf("second-%d", i), i*10)
-	}
-
-	assertHolds := func(label string, cache *lru.Cache[string, int], prefix string, from int) {
-		t.Helper()
-		if got := cache.Len(); got != capacity {
-			t.Errorf("%s holds %d entries, want %d", label, got, capacity)
-		}
-		keys := cache.Keys()
-		if len(keys) != capacity {
-			t.Fatalf("%s reports %d keys, want %d", label, len(keys), capacity)
-		}
-		for offset, key := range keys {
-			want := fmt.Sprintf("%s-%d", prefix, from+offset)
-			if key != want {
-				t.Errorf("%s key %d is %q, want %q (oldest first)", label, offset, key, want)
-			}
-		}
-	}
-
-	assertHolds("first", first, "first", overflow-capacity)
-	assertHolds("second", second, "second", overflow-capacity)
-
-	// Neither cache can see the other's keys.
-	for i := range overflow {
-		if _, ok := first.Get(fmt.Sprintf("second-%d", i)); ok {
-			t.Errorf("first cache returned a key only ever written to the second")
-		}
-		if _, ok := second.Get(fmt.Sprintf("first-%d", i)); ok {
-			t.Errorf("second cache returned a key only ever written to the first")
-		}
-	}
-
-	// A read that reorders one cache leaves the other's order alone.
-	oldestOfSecond := fmt.Sprintf("second-%d", overflow-capacity)
-	if _, ok := second.Get(oldestOfSecond); !ok {
-		t.Fatalf("second cache lost %q", oldestOfSecond)
-	}
-	assertHolds("first", first, "first", overflow-capacity)
-
-	// Purging one empties only that one.
-	first.Purge()
-	if got := first.Len(); got != 0 {
-		t.Errorf("purged cache holds %d entries, want 0", got)
-	}
-	if got := second.Len(); got != capacity {
-		t.Errorf("purging the first cache changed the second to %d entries, want %d", got, capacity)
-	}
-}
+// The independence check that was written here and skipped is now
+// TestW2IndependenceIncludingCallbacks. It could not run until evictions were
+// real, and re-running the narrow version would have run the narrow version
+// forever: independence over contents, counts and orderings, with the callback
+// leg — the one a shared package-level anything shows up in most plainly —
+// still never exercised. Widening it was the point, so the widened one is the
+// one that exists.

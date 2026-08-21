@@ -17,9 +17,9 @@ import "errors"
 // caller can name. What == answers for a caller holding two of these is "same
 // condition", and nothing more.
 var (
-	errCapacityBelowTwo = errors.New("two-queue cache capacity must be at least two entries")
-	errRecentRatioRange = errors.New("recent ratio must be a finite value from 0 through 1 inclusive")
-	errGhostRatioRange  = errors.New("ghost ratio must be a finite value from 0 through 1 inclusive")
+	errCapacityBelowTwo   = errors.New("two-queue cache capacity must be at least two entries")
+	errRecentRatioRange   = errors.New("recent ratio must be a finite value from 0 through 1 inclusive")
+	errGhostRatioRange    = errors.New("ghost ratio must be a finite value from 0 through 1 inclusive")
 	errGhostRatioTooSmall = errors.New("ghost ratio is too small for this capacity: capacity times ghost ratio truncates to zero")
 )
 

@@ -1,0 +1,46 @@
+# primitives
+
+Small, self-contained Go building blocks owned by promptctl and licensed MIT.
+No dependencies outside the standard library.
+
+The module is one home for several unrelated primitives rather than one module
+each: three primitives in three modules would be three SBOM rows, three release
+cadences and three rebases where one will do.
+
+```
+go get github.com/promptctl/primitives
+```
+
+## Packages
+
+**`lru`** — fixed-capacity caches generic over key and value: a
+least-recently-used cache, and a two-queue cache that keeps a burst of one-off
+keys from flushing the entries a caller keeps returning to.
+
+**`lruany`** — the same two caches for callers that predate type parameters,
+with keys and values as `any`. Same method sets, same behaviour. New code should
+prefer `lru`, which catches at compile time the type confusions this one can
+only discover at run time.
+
+Every type in both packages is safe for concurrent use.
+
+```go
+cache, err := lru.New[string, int](1024)
+if err != nil {
+    return err
+}
+cache.Add("answer", 42)
+value, ok := cache.Get("answer")
+```
+
+Construction is the only place an error comes from. No method returns one:
+absence and emptiness are reported by a bool, because a read of a missing key is
+an ordinary answer rather than a failure.
+
+## Provenance
+
+The cache packages are a clean-room reimplementation, written by an agent that
+never read the MPL-2.0 library they replace. [PROVENANCE.md](PROVENANCE.md) is
+the record: what was read, the sandbox that enforced it, and every ruling and
+known difference. Read it before relying on the MIT claim — that is what it is
+there for.

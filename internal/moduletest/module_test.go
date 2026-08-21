@@ -141,3 +141,76 @@ func TestQ17ReadmissionFindingRecorded(t *testing.T) {
 		t.Error("PROVENANCE-ATTESTATIONS.md does not cite the published algorithm the two-queue policy comes from")
 	}
 }
+
+// provenance returns the text of the compiled provenance record.
+func provenance(t *testing.T) string {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join(moduleRoot(t), "PROVENANCE.md"))
+	if err != nil {
+		t.Fatalf("reading PROVENANCE.md: %v", err)
+	}
+	return string(body)
+}
+
+// TestEveryStageIsAttested asserts that each implementing ticket left a section
+// in the attestations file.
+//
+// A missing section is reported here as an unattested stage rather than
+// silently omitted from the record. The attestation is what stands in for a
+// transcript: the agents that wrote this module do not persist, and an
+// unattested stage is one whose isolation nobody can check.
+func TestEveryStageIsAttested(t *testing.T) {
+	body := attestations(t)
+	for _, ticket := range []string{
+		"links-licensing-c0ce.16",
+		"links-licensing-c0ce.17",
+		"links-licensing-c0ce.18",
+		"links-licensing-c0ce.19",
+		"links-licensing-c0ce.20",
+		"links-licensing-c0ce.21",
+		"links-licensing-c0ce.22",
+	} {
+		if !strings.Contains(body, "### "+ticket) {
+			t.Errorf("UNATTESTED STAGE: %s left no section in PROVENANCE-ATTESTATIONS.md", ticket)
+		}
+	}
+}
+
+// TestProvenanceRecordIsComplete asserts the compiled record carries what the
+// reviewer it is written for needs.
+//
+// The record is the artifact the module's licence claim rests on, and it is the
+// one most likely to drift once the code works: nothing else fails when a
+// section of it goes missing.
+func TestProvenanceRecordIsComplete(t *testing.T) {
+	body := provenance(t)
+
+	required := map[string]string{
+		"the sources the implementer read":   "## What the implementer read",
+		"the isolation mechanism":            "## The mechanism, and what it actually closed",
+		"the honest residual":                "### What it did not close",
+		"the limits of a self-audit":         "### What this record cannot establish",
+		"the rulings":                        "## Rulings",
+		"the divergences":                    "## Divergences",
+		"the surface additions":              "## Additions",
+		"the open questions, folded in":      "## Open questions",
+		"the benchmark and its missing half": "## The benchmark",
+	}
+	for what, heading := range required {
+		if !strings.Contains(body, heading) {
+			t.Errorf("PROVENANCE.md does not carry %s (no %q section)", what, heading)
+		}
+	}
+
+	// The published algorithm the two-queue policy comes from is cited, so a
+	// reader is not left to guess where it came from.
+	if !strings.Contains(body, "Johnson and Shasha") {
+		t.Error("PROVENANCE.md does not cite the published algorithm the two-queue policy implements")
+	}
+
+	// The record says plainly that the baseline is not in it. A benchmark
+	// presented without that sentence reads as a complete comparison.
+	if !strings.Contains(body, "pre-change baseline is not here") {
+		t.Error("PROVENANCE.md does not state that the pre-change baseline is absent")
+	}
+}

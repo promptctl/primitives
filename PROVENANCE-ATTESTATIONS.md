@@ -195,6 +195,23 @@ Nothing relating to the replaced library. The published algorithm is a
 description of a policy; the replaced library is one author's expression of
 one, and no part of it was read at any point.
 
+### links-licensing-c0ce.22 — the provenance record and the benchmark
+
+Same process, same profile, same stage-4 session; see the note under `.17`.
+This ticket compiles the record, so it attests its own author here rather than
+reporting itself as the one unattested stage.
+
+Read for this ticket: lit ticket `links-licensing-c0ce.22`; the Go standard
+library documentation already held for `math/rand/v2` and `testing`'s benchmark
+harness; this module's own source, test output and benchmark output. Nothing
+relating to the replaced library.
+
+The pre-change baseline this ticket's benchmark is meant to be compared against
+was NOT produced here and was not attempted. That build links the module this
+process is denied, so it cannot be compiled inside this profile, and widening
+the profile to allow it would trade away the thing the module exists for. It is
+requested from outside the clean room, on `links-licensing-c0ce.5`.
+
 ## Additions
 
 Surface this module ships that the replaced library did not have. All three are
