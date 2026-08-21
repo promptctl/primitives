@@ -283,3 +283,81 @@ func TestStoreConcurrentUseIsSafe(t *testing.T) {
 		t.Fatal("the concurrent workload did not finish; the store deadlocked")
 	}
 }
+
+// TestStoreResizeGrid is Z6's subordinate-LRU leg: the same return contract on
+// the layer both public caches delegate to, asserted by literal expected value.
+func TestStoreResizeGrid(t *testing.T) {
+	grid := []struct {
+		occupancy   int
+		size        int
+		wantRemoved int
+		wantLen     int
+	}{
+		{3, 5, 0, 3},
+		{3, 3, 0, 3},
+		{3, 2, 1, 2},
+		{3, 1, 2, 1},
+		{3, 0, 3, 0},
+		{3, -2, 3, 0},
+		{1, 0, 1, 0},
+		{1, -2, 1, 0},
+		{0, -2, 0, 0},
+		{4, -5, 4, 0},
+	}
+
+	for _, row := range grid {
+		store, err := NewStore[string, int](8, nil)
+		if err != nil {
+			t.Fatalf("constructing a store: %v", err)
+		}
+		for i := range row.occupancy {
+			store.Add(fmt.Sprintf("k%d", i), i)
+		}
+		if got := store.Len(); got != row.occupancy {
+			t.Fatalf("could not reach occupancy %d, Len is %d", row.occupancy, got)
+		}
+
+		if removed := store.Resize(row.size); removed != row.wantRemoved {
+			t.Errorf("at occupancy %d, Resize(%d) returned %d, want %d",
+				row.occupancy, row.size, removed, row.wantRemoved)
+		}
+		if got := store.Len(); got != row.wantLen {
+			t.Errorf("at occupancy %d, Resize(%d) left Len at %d, want %d",
+				row.occupancy, row.size, got, row.wantLen)
+		}
+	}
+}
+
+// TestStoreResizeToNegativeTerminates is the loop's termination condition,
+// stated as the thing it protects against. A trim that ran while the occupancy
+// exceeded a negative capacity would keep going past empty, reaching for an
+// oldest entry that is the list's own sentinel.
+func TestStoreResizeToNegativeTerminates(t *testing.T) {
+	store, err := NewStore[any, any](4, nil)
+	if err != nil {
+		t.Fatalf("constructing a store: %v", err)
+	}
+	store.Add("a", 1)
+	store.Add("b", 2)
+
+	done := make(chan int, 1)
+	go func() { done <- store.Resize(-100) }()
+
+	select {
+	case removed := <-done:
+		if removed != 2 {
+			t.Errorf("Resize(-100) removed %d, want 2", removed)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Resize to a negative capacity did not terminate")
+	}
+
+	// And the emptied store is still a working store.
+	if store.Resize(4) != 0 {
+		t.Error("growing back from a negative capacity reported removals")
+	}
+	store.Add("c", 3)
+	if value, ok := store.Get("c"); !ok || value != 3 {
+		t.Errorf("the store did not accept writes after a negative resize: Get = (%v, %v)", value, ok)
+	}
+}

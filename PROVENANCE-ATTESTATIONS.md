@@ -152,6 +152,15 @@ constant time. That pairing is standard algorithm material found in any data
 structures text; nothing about this module's version of it was taken from the
 library being replaced, which was not read.
 
+### links-licensing-c0ce.19 — Resize
+
+Same process, same profile, same stage-4 session; see the note under `.17`.
+
+Read for this ticket: lit ticket `links-licensing-c0ce.19`; the Go
+specification's rules already held for the `max` builtin and for loop
+termination; this module's own source and test output. Nothing relating to the
+replaced library.
+
 ## Additions
 
 Surface this module ships that the replaced library did not have. All three are
@@ -267,6 +276,23 @@ acquisition on a path that is already doing map work.
 It also removes a failure channel from the module's surface. Construction
 returns an error and misuse panics; there is no third way for this module to
 fail, and there is no unsynchronised shared type left that could introduce one.
+
+### Resize returns the number of entries it removed
+
+`links-licensing-c0ce.19`. `Resize` returns how many entries that call removed.
+The replaced library returned the occupancy minus the requested size, floored
+at zero.
+
+The two agree at every non-negative size and come apart below zero, where the
+replaced library's arithmetic reports removals that never happened: at
+occupancy zero its `Resize(-2)` returned 2 having removed nothing, and at
+occupancy 4 its `Resize(-5)` returned 9 having removed 4.
+
+Nothing reads either answer — the consuming build never calls `Resize` — so the
+choice is between two unread numbers, and this module returns the one the
+method name promises and a caller would guess. The other one is not a different
+convention; it is an expression that happens to equal the removal count over
+the range anybody exercises.
 
 ## Omissions
 

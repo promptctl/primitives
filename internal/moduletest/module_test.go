@@ -105,6 +105,7 @@ func TestF15DivergencesRecorded(t *testing.T) {
 		"### The error surface is regularized",
 		"### A panic leaves the instance usable",
 		"### The subordinate layer is safe for concurrent use",
+		"### Resize returns the number of entries it removed",
 	} {
 		if !strings.Contains(body, heading) {
 			t.Errorf("PROVENANCE-ATTESTATIONS.md does not record the divergence %q", heading)

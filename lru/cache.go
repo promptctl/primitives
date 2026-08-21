@@ -122,5 +122,5 @@ func (c *Cache[K, V]) Purge() {
 // Resize sets the capacity to size and returns how many entries the call
 // removed to get there.
 func (c *Cache[K, V]) Resize(size int) int {
-	panic(unimplemented("Cache.Resize", "links-licensing-c0ce.19"))
+	return c.store.Resize(size)
 }

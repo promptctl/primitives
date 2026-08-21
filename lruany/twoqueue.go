@@ -26,7 +26,7 @@ const (
 // [TwoQueueCache.Keys] and [TwoQueueCache.Values] all report the state after
 // it — what is absent is the notification, not the effect.
 type TwoQueueCache struct {
-	params twoqueue.Params
+	cache *twoqueue.Cache[any, any]
 }
 
 // New2Q returns a two-queue cache holding at most size entries, divided by
@@ -51,7 +51,7 @@ func New2QParams(size int, recentRatio, ghostRatio float64) (*TwoQueueCache, err
 	if err != nil {
 		return nil, err
 	}
-	return &TwoQueueCache{params: params}, nil
+	return &TwoQueueCache{cache: twoqueue.NewCache[any, any](params)}, nil
 }
 
 // Add stores value under key.
@@ -103,5 +103,5 @@ func (c *TwoQueueCache) Purge() {
 // Resize sets the capacity to size and returns how many entries the call
 // removed to get there.
 func (c *TwoQueueCache) Resize(size int) int {
-	panic(unimplemented("TwoQueueCache.Resize", "links-licensing-c0ce.19"))
+	return c.cache.Resize(size)
 }

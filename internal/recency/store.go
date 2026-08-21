@@ -289,3 +289,32 @@ func (s *Store[K, V]) dropLocked(e *entry[K, V]) {
 	delete(s.entries, e.key)
 	s.order.remove(e)
 }
+
+// Resize sets the capacity to the given number of entries and immediately
+// removes entries, least recently used first, until the store fits. It returns
+// how many entries this call removed.
+//
+// A capacity of zero or below is accepted in full, and the result is a store
+// that takes writes and keeps nothing: Add reports an eviction, Len stays zero
+// and the key never comes back. Rejecting a non-positive argument would be the
+// defensible design, and it is deliberately not done here — the behaviour is
+// what a caller gets, so it is what is documented and tested.
+//
+// The count is what this call removed, which is the occupancy before minus the
+// occupancy after and is never negative.
+func (s *Store[K, V]) Resize(capacity int) (removed int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	before := len(s.entries)
+	s.capacity = capacity
+
+	// Trimming to max(capacity, 0) rather than to capacity is the loop's real
+	// termination condition, not a guard bolted onto it: a negative capacity
+	// empties the store, and "smaller than empty" is not a state to keep
+	// removing toward.
+	for target := max(capacity, 0); len(s.entries) > target; {
+		s.dropLocked(s.order.oldest())
+	}
+	return before - len(s.entries)
+}
