@@ -218,6 +218,42 @@ func TestStoreOrderingSequence(t *testing.T) {
 	assertOrder("after Add over the present key a", "c", "b", "a")
 }
 
+// TestStoreEvictsLeastRecentAtCapacity asserts that once a store is full, the
+// next new key displaces exactly the least recently used entry, announces only
+// that one, and leaves the store at its capacity.
+func TestStoreEvictsLeastRecentAtCapacity(t *testing.T) {
+	const capacity = 4096
+	var announced []int
+	store, err := NewStore[int, int](capacity, func(key, _ int) { announced = append(announced, key) })
+	if err != nil {
+		t.Fatalf("constructing a store: %v", err)
+	}
+	for key := range capacity {
+		if store.Add(key, key) {
+			t.Fatalf("Add(%d) below capacity reported an eviction", key)
+		}
+	}
+	// Key 0 is the oldest until this read makes it the newest, leaving key 1
+	// the least recently used.
+	store.Get(0)
+
+	if !store.Add(capacity, capacity) {
+		t.Fatalf("Add(%d) at capacity reported no eviction", capacity)
+	}
+	if len(announced) != 1 || announced[0] != 1 {
+		t.Errorf("evicted keys are %v, want [1]", announced)
+	}
+	if store.Contains(1) {
+		t.Error("the least recently used key 1 is still present")
+	}
+	if !store.Contains(0) || !store.Contains(capacity) {
+		t.Error("the refreshed key 0 or the new key is missing")
+	}
+	if got := store.Len(); got != capacity {
+		t.Errorf("Len() = %d, want %d", got, capacity)
+	}
+}
+
 // TestStoreConcurrentUseIsSafe is R12's subordinate leg, driving the identical
 // method mix the top-level harness drives.
 //

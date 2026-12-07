@@ -48,9 +48,11 @@ type Store[K comparable, V any] struct {
 // for each entry that leaves it. A nil onEvict is accepted and means nobody is
 // watching.
 //
-// [LAW:parse-dont-validate] This is the border checkpoint for a cache
-// capacity, and *Store is the stamp: no capacity that failed this check can be
-// inside one, so nothing downstream re-asks. There is deliberately no
+// [LAW:parse-dont-validate] This is the construction checkpoint for a cache
+// capacity: no store is built from a capacity that failed it. It is not a
+// proof that a store's capacity stays positive — Resize later accepts any
+// value by its own documented rule, so code inside the store handles a
+// capacity of zero or below rather than assuming one away. There is deliberately no
 // half-built store to hand back alongside the error — a caller who ignores the
 // error gets a nil pointer and crashes at first use, which is louder than an
 // object that looks constructed.
@@ -61,7 +63,11 @@ func NewStore[K comparable, V any](capacity int, onEvict EvictFunc[K, V]) (*Stor
 	store := &Store[K, V]{
 		capacity: capacity,
 		onEvict:  onEvict,
-		entries:  make(map[K]*order.Entry[K, V], capacity),
+		// [LAW:carrying-cost] No size hint. A capacity is a ceiling, not a
+		// forecast: presized, an empty store of a million entries costs a
+		// million entries every time one is built. Grown with use, the table
+		// is paid for only by stores that fill.
+		entries: make(map[K]*order.Entry[K, V]),
 	}
 	store.recency.Reset()
 	return store, nil

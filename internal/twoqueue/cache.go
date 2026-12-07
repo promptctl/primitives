@@ -69,7 +69,11 @@ func NewCache[K comparable, V any](params Params) *Cache[K, V] {
 		capacity:    params.Capacity(),
 		recentRatio: params.RecentRatio(),
 		ghostRatio:  params.GhostRatio(),
-		entries:     make(map[K]placement[K, V], params.Capacity()),
+		// [LAW:carrying-cost] No size hint. A capacity is a ceiling, not a
+		// forecast: presized, an empty cache costs its full capacity every
+		// time one is built. Grown with use, the table is paid for only by
+		// caches that fill.
+		entries: make(map[K]placement[K, V]),
 	}
 	cache.frequent.Reset()
 	cache.recent.Reset()
