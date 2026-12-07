@@ -24,6 +24,10 @@ It carries four kinds of entry:
 - **Omissions** — surface the replaced library had that this module
   deliberately does not ship.
 
+Changes made after integration are recorded at the end, one section per
+change: who made it, outside which wall, what they read, and what the change
+rests on.
+
 ## Sandbox attestations
 
 ### links-licensing-c0ce.16 — the exported surface
@@ -475,3 +479,32 @@ unheld handle returns an error rather than any other outcome, and re-locking
 a handle that already holds returns `ErrLocked` immediately on every surface
 instead of whatever the retired module did (unknown, unread). Sentinel error
 TEXTS are this package's own; only the identities are contract.
+
+## primitives-lru-91k.wtz — an empty cache does not pay for its capacity
+
+Maintenance after integration, made outside the clean room by an agent that
+was not launched under the sandbox profile.
+
+**What changed.** The lookup maps in `internal/recency` and
+`internal/twoqueue` are made with no size hint, so they grow with use instead
+of being allocated at full capacity when a cache is constructed. Nothing else
+changed: eviction, ordering, announcements and every method's result are as
+before.
+
+**What was read.** lit tickets `primitives-lru-91k` and
+`primitives-lru-91k.wtz`; the brief that assigned the ticket; this module's
+own source, tests, `PROVENANCE.md` and this file; the Go documentation already
+held for `runtime.MemStats`. The replaced library's source, documentation and
+module archive were not opened.
+
+The ticket and the brief were written from a consuming build's CPU and
+allocation profiles, and each also carries one sentence about how the replaced
+library sizes its map. This change may bring this module's behavior into line
+with that sentence. Whether it does is not what the change rests on; two
+checkable facts are:
+
+- The defect was measured on this module alone: a cache of 1<<20 entries
+  allocated 38 to 84 MB empty. `TestEmptyCacheDoesNotPayForItsCapacity` fails
+  on the presized code and passes on this change.
+- The fix is the language's default form, `make(map[K]V)` with no size hint.
+  It contains no expression to take from anywhere.

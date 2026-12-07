@@ -2,6 +2,9 @@
 
 The `lru` and `lruany` packages in this module were written by an agent that
 never read the library they replace. This document is how you can tell.
+Changes made after integration, outside that wall, are recorded one by one in
+[PROVENANCE-ATTESTATIONS.md](PROVENANCE-ATTESTATIONS.md), each with what its
+author read.
 
 They replace `github.com/hashicorp/golang-lru` (v1.0.2) and
 `github.com/hashicorp/golang-lru/v2` (v2.0.7), which are MPL-2.0. This module is
@@ -253,7 +256,8 @@ concurrency, on every read. A cache that is subtly slow there does not crash and
 does not fail a test; it reads as "the database got slow," months later, with
 nothing pointing back here.
 
-Measured on an Apple M2 Max, `go test -bench`, three runs at `-benchtime 3s`:
+Measured at integration on an Apple M2 Max, `go test -bench`, three runs at
+`-benchtime 3s`:
 
 | Type | ns/op | allocs/op |
 |---|---|---|
@@ -277,7 +281,8 @@ before anyone has a reason to want a particular answer from it.
 
 ## Verifying this yourself
 
-`go test ./...` and `go test -race ./...` are both green, 97 tests, no skips.
+At integration, `go test ./...` and `go test -race ./...` were both green, 97
+tests, no skips.
 Both matter: the concurrency conditions assert nothing without `-race`, and the
 plain run is what a consumer's CI does by default.
 

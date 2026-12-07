@@ -51,8 +51,9 @@ an ordinary answer rather than a failure.
 The cache packages are a clean-room reimplementation, written by an agent that
 never read the MPL-2.0 library they replace. [PROVENANCE.md](PROVENANCE.md) is
 the record: what was read, the sandbox that enforced it, and every ruling and
-known difference. Read it before relying on the MIT claim — that is what it is
-there for.
+known difference. Changes made after integration are recorded one by one in
+[PROVENANCE-ATTESTATIONS.md](PROVENANCE-ATTESTATIONS.md). Read both before
+relying on the MIT claim — that is what they are there for.
 
 The filelock package rests on a different ground: it is this org's own
 pre-existing MIT lock primitive moved here, plus a handle surface written
